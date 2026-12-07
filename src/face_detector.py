@@ -4,7 +4,7 @@ from typing import Dict, Optional, Tuple
 import cv2
 import mediapipe as mp
 import numpy as np
-from ultralytics import YOLO
+import onnxruntime as ort
 
 
 # Key MediaPipe Face Mesh landmark indices (468-point topology)
@@ -32,8 +32,16 @@ LANDMARK_INDICES = {
 }
 
 
+def _create_ort_session(model_path: str) -> ort.InferenceSession:
+    opts = ort.SessionOptions()
+    opts.intra_op_num_threads = 1
+    opts.inter_op_num_threads = 1
+    opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    return ort.InferenceSession(model_path, sess_options=opts, providers=["CPUExecutionProvider"])
+
+
 class FaceDetector:
-    """Detects faces with YOLOv8 and extracts key 2D landmarks via MediaPipe Face Mesh."""
+    """Detects faces via MediaPipe Face Mesh (lazy YOLO fallback) and glasses via ONNX Runtime."""
 
     def __init__(
         self,
@@ -42,16 +50,16 @@ class FaceDetector:
         static_image_mode: bool = True,
     ):
         self.conf_threshold = conf_threshold
-        if os.path.exists(yolo_model_path):
-            self.yolo = YOLO(yolo_model_path)
-        elif os.path.exists("yolov8n.onnx"):
-            self.yolo = YOLO("yolov8n.onnx")
-        else:
-            # Fallback to standard yolov8n.pt if yolov8n-face.pt is not downloaded yet
-            self.yolo = YOLO("yolov8n.pt")
+        self._yolo_model_path = yolo_model_path
+        self.yolo = None
 
+        glasses_onnx_path = "models/glasses_detector.onnx"
         glasses_model_path = "models/glasses_detector.pt"
-        self.glasses_yolo = YOLO(glasses_model_path) if os.path.exists(glasses_model_path) else None
+        self.glasses_ort = _create_ort_session(glasses_onnx_path) if os.path.exists(glasses_onnx_path) else None
+        self.glasses_yolo = None
+        if self.glasses_ort is None and os.path.exists(glasses_model_path):
+            from ultralytics import YOLO
+            self.glasses_yolo = YOLO(glasses_model_path)
 
         self.mp_face_mesh = mp.solutions.face_mesh
         self.face_mesh = self.mp_face_mesh.FaceMesh(
@@ -62,8 +70,19 @@ class FaceDetector:
             min_tracking_confidence=0.5,
         )
 
+    def _ensure_yolo(self):
+        if self.yolo is None:
+            from ultralytics import YOLO
+            if os.path.exists(self._yolo_model_path):
+                self.yolo = YOLO(self._yolo_model_path)
+            elif os.path.exists("yolov8n.onnx"):
+                self.yolo = YOLO("yolov8n.onnx")
+            else:
+                self.yolo = YOLO("yolov8n.pt")
+
     def detect_face_bbox(self, image_bgr: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
         """Return (x1, y1, x2, y2) of the highest-confidence face/person, or None."""
+        self._ensure_yolo()
         h, w = image_bgr.shape[:2]
         results = self.yolo.predict(image_bgr, conf=self.conf_threshold, imgsz=256, verbose=False)
         if not results or len(results[0].boxes) == 0:
@@ -148,9 +167,7 @@ class FaceDetector:
     def detect_glasses(
         self, image_bgr: np.ndarray, bbox: Optional[Tuple[float, float, float, float]] = None
     ) -> Tuple[bool, float]:
-        """Run custom YOLOv8n eyeglasses detector on the face crop."""
-        if self.glasses_yolo is None:
-            return False, 0.0
+        """Run custom eyeglasses detector via ONNX Runtime (or PyTorch YOLO fallback) on the face crop."""
         if bbox is not None:
             x1, y1, x2, y2 = [int(v) for v in bbox]
             crop = image_bgr[max(0, y1):max(0, y2), max(0, x1):max(0, x2)]
@@ -159,6 +176,23 @@ class FaceDetector:
         else:
             crop = image_bgr
 
+        if self.glasses_ort is not None:
+            ch, cw = crop.shape[:2]
+            r = min(128.0 / ch, 128.0 / cw)
+            nw, nh = max(1, int(round(cw * r))), max(1, int(round(ch * r)))
+            resized = cv2.resize(crop, (nw, nh), interpolation=cv2.INTER_LINEAR)
+            canvas = np.full((128, 128, 3), 114, dtype=np.uint8)
+            dx, dy = (128 - nw) // 2, (128 - nh) // 2
+            canvas[dy:dy + nh, dx:dx + nw] = resized
+            inp = (canvas[:, :, ::-1].astype(np.float32) * (1.0 / 255.0)).transpose(2, 0, 1)[None, ...]
+            out = self.glasses_ort.run(None, {self.glasses_ort.get_inputs()[0].name: inp})[0]
+            max_conf = float(np.max(out[0, 4, :]))
+            if max_conf < 0.5:
+                return False, 0.0
+            return True, round(max_conf, 4)
+
+        if self.glasses_yolo is None:
+            return False, 0.0
         res = self.glasses_yolo.predict(crop, conf=0.5, imgsz=128, verbose=False)
         if not res or len(res[0].boxes) == 0:
             return False, 0.0

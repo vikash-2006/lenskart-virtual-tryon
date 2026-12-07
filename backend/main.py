@@ -9,12 +9,8 @@ import cv2
 import os
 import time
 import joblib
+import onnxruntime as ort
 import pandas as pd
-import torch
-import torch.nn as nn
-torch.set_num_threads(1)
-from PIL import Image
-from torchvision import models, transforms
 
 from backend.db import get_db_connection
 from src.face_detector import FaceDetector
@@ -35,20 +31,39 @@ detector = FaceDetector(static_image_mode=True)
 MODELS_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "models")
 MODEL_PATH = os.path.join(MODELS_DIR, "face_shape_classifier.pkl")
 CNN_PATH = os.path.join(MODELS_DIR, "mobilenetv3_face_shape.pth")
+CNN_ONNX_INT8_PATH = os.path.join(MODELS_DIR, "mobilenetv3_face_shape_int8.onnx")
 FUSION_PATH = os.path.join(MODELS_DIR, "face_shape_fusion.pkl")
+
+_CNN_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+_CNN_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 
 fusion_bundle = joblib.load(FUSION_PATH) if os.path.exists(FUSION_PATH) else None
 if fusion_bundle is not None and hasattr(fusion_bundle.get("rf"), "n_jobs"):
     fusion_bundle["rf"].n_jobs = 1
+
+cnn_ort = None
 cnn_model = None
-cnn_transform = transforms.Compose([
-    transforms.Resize((160, 160)),
-    transforms.ToTensor(),
-    transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
-])
+cnn_transform = None
 cnn_quantized = False
-if fusion_bundle is not None and os.path.exists(CNN_PATH):
+
+if fusion_bundle is not None and os.path.exists(CNN_ONNX_INT8_PATH):
+    _opts = ort.SessionOptions()
+    _opts.intra_op_num_threads = 1
+    _opts.inter_op_num_threads = 1
+    _opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+    cnn_ort = ort.InferenceSession(CNN_ONNX_INT8_PATH, sess_options=_opts, providers=["CPUExecutionProvider"])
+    cnn_quantized = True
+elif fusion_bundle is not None and os.path.exists(CNN_PATH):
+    import torch
+    import torch.nn as nn
+    from torchvision import models, transforms
+    torch.set_num_threads(1)
     _classes = fusion_bundle["classes"]
+    cnn_transform = transforms.Compose([
+        transforms.Resize((160, 160)),
+        transforms.ToTensor(),
+        transforms.Normalize([0.485, 0.456, 0.406], [0.229, 0.224, 0.225]),
+    ])
     cnn_model = models.mobilenet_v3_small(weights=None)
     cnn_model.classifier[3] = nn.Linear(cnn_model.classifier[3].in_features, len(_classes))
     cnn_model.load_state_dict(torch.load(CNN_PATH, map_location="cpu"))
@@ -59,7 +74,7 @@ if fusion_bundle is not None and os.path.exists(CNN_PATH):
     except Exception:
         cnn_quantized = False
 
-classifier = joblib.load(MODEL_PATH) if (cnn_model is None and os.path.exists(MODEL_PATH)) else None
+classifier = joblib.load(MODEL_PATH) if (cnn_ort is None and cnn_model is None and os.path.exists(MODEL_PATH)) else None
 if classifier is not None and hasattr(classifier, "n_jobs"):
     classifier.n_jobs = 1
 
@@ -73,13 +88,15 @@ def _schedule_warmup():
             dummy = np.full((160, 160, 3), 128, dtype=np.uint8)
             cv2.cvtColor(dummy, cv2.COLOR_BGR2LAB)
             detector.face_mesh.process(dummy)
-            if cnn_model is not None:
+            if cnn_ort is not None:
+                _ = cnn_ort.run(None, {"input": np.zeros((1, 3, 160, 160), dtype=np.float32)})
+            elif cnn_model is not None:
+                import torch
                 with torch.no_grad():
                     _ = cnn_model(torch.zeros((1, 3, 160, 160), dtype=torch.float32))
             if fusion_bundle is not None:
                 _ = fusion_bundle["rf"].predict_proba(np.zeros((1, len(FEATURE_COLUMNS))))
-            if detector.glasses_yolo is not None:
-                detector.glasses_yolo.predict(dummy, conf=0.5, imgsz=128, verbose=False)
+            _ = detector.detect_glasses(dummy)
             logger.info("Background ML warmup complete")
         except Exception as exc:
             logger.warning("Warmup skipped: %s", exc)
@@ -175,14 +192,24 @@ async def analyze_face(file: UploadFile = File(...)):
 
         t_cls = time.perf_counter()
         rf_shape, cnn_shape, ab_agreement = None, None, None
-        if cnn_model is not None and fusion_bundle is not None:
+        if (cnn_ort is not None or cnn_model is not None) and fusion_bundle is not None:
             bx1, by1, bx2, by2 = [int(v) for v in landmarks["bbox"]]
             face_crop = img[max(0, by1):max(0, by2), max(0, bx1):max(0, bx2)]
             if face_crop.size == 0:
                 face_crop = img
-            pil_crop = Image.fromarray(cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB))
-            with torch.no_grad():
-                cnn_probs = torch.softmax(cnn_model(cnn_transform(pil_crop).unsqueeze(0)), dim=1).numpy()[0]
+            if cnn_ort is not None:
+                rgb_resized = cv2.resize(face_crop, (160, 160), interpolation=cv2.INTER_LINEAR)[:, :, ::-1]
+                norm = (rgb_resized.astype(np.float32) * (1.0 / 255.0) - _CNN_MEAN) / _CNN_STD
+                inp = norm.transpose(2, 0, 1)[None, ...]
+                logits = cnn_ort.run(None, {"input": inp})[0][0]
+                exp_l = np.exp(logits - np.max(logits))
+                cnn_probs = exp_l / np.sum(exp_l)
+            else:
+                import torch
+                from PIL import Image
+                pil_crop = Image.fromarray(cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB))
+                with torch.no_grad():
+                    cnn_probs = torch.softmax(cnn_model(cnn_transform(pil_crop).unsqueeze(0)), dim=1).numpy()[0]
             X_geo = np.array([[features[c] for c in FEATURE_COLUMNS]])
             rf_probs = fusion_bundle["rf"].predict_proba(X_geo)[0]
             classes_list = fusion_bundle["classes"]
