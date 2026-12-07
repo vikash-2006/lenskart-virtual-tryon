@@ -65,7 +65,7 @@ class FaceDetector:
     def detect_face_bbox(self, image_bgr: np.ndarray) -> Optional[Tuple[int, int, int, int]]:
         """Return (x1, y1, x2, y2) of the highest-confidence face/person, or None."""
         h, w = image_bgr.shape[:2]
-        results = self.yolo.predict(image_bgr, conf=self.conf_threshold, imgsz=320, verbose=False)
+        results = self.yolo.predict(image_bgr, conf=self.conf_threshold, imgsz=256, verbose=False)
         if not results or len(results[0].boxes) == 0:
             return None
 

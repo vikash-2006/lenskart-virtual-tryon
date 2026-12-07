@@ -1,4 +1,5 @@
 from fastapi import FastAPI, File, UploadFile, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -129,56 +130,72 @@ async def analyze_face(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Invalid image file")
 
     scale = 1.0
-    if img.shape[1] > 640:
-        scale = 640.0 / img.shape[1]
-        img = cv2.resize(img, (640, int(img.shape[0] * scale)), interpolation=cv2.INTER_AREA)
+    if img.shape[1] > 480:
+        scale = 480.0 / img.shape[1]
+        img = cv2.resize(img, (480, int(img.shape[0] * scale)), interpolation=cv2.INTER_AREA)
 
-    t0 = time.perf_counter()
-    landmarks = detector.extract_landmarks(img)
-    if landmarks is None:
+    def _run_ml_pipeline():
+        t0 = time.perf_counter()
+        landmarks = detector.extract_landmarks(img)
+        if landmarks is None:
+            return None
+
+        features = extract_geometric_features(landmarks)
+        skin_tone = analyze_skin_tone(img, landmarks)
+        frame_dimensions = compute_frame_dimensions_mm(landmarks)
+        pd_ratio = round(features["pd_to_face_width_ratio"], 4)
+
+        t_cls = time.perf_counter()
+        rf_shape, cnn_shape, ab_agreement = None, None, None
+        if cnn_model is not None and fusion_bundle is not None:
+            bx1, by1, bx2, by2 = [int(v) for v in landmarks["bbox"]]
+            face_crop = img[max(0, by1):max(0, by2), max(0, bx1):max(0, bx2)]
+            if face_crop.size == 0:
+                face_crop = img
+            pil_crop = Image.fromarray(cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB))
+            with torch.no_grad():
+                cnn_probs = torch.softmax(cnn_model(cnn_transform(pil_crop).unsqueeze(0)), dim=1).numpy()[0]
+            X_geo = np.array([[features[c] for c in FEATURE_COLUMNS]])
+            rf_probs = fusion_bundle["rf"].predict_proba(X_geo)[0]
+            classes_list = fusion_bundle["classes"]
+            cnn_shape = str(classes_list[int(np.argmax(cnn_probs))])
+            rf_shape = str(classes_list[int(np.argmax(rf_probs))])
+            ab_agreement = cnn_shape == rf_shape
+
+            alpha = fusion_bundle["alpha"]
+            probs = alpha * cnn_probs + (1.0 - alpha) * rf_probs
+            best_idx = int(np.argmax(probs))
+            detected_shape = str(classes_list[best_idx])
+            confidence = round(float(probs[best_idx]), 4)
+        elif classifier is not None:
+            X = pd.DataFrame([features])[FEATURE_COLUMNS]
+            probs = classifier.predict_proba(X)[0]
+            best_idx = int(np.argmax(probs))
+            detected_shape = str(classifier.classes_[best_idx])
+            confidence = round(float(probs[best_idx]), 4)
+        else:
+            detected_shape = "Oval"
+            confidence = 0.0
+        classifier_ms = round((time.perf_counter() - t_cls) * 1000.0, 2)
+
+        wearing_glasses, glasses_conf = detector.detect_glasses(img, landmarks.get("bbox"))
+        head_pose = detector.estimate_head_pose(landmarks, img.shape)
+        inference_ms = round((time.perf_counter() - t0) * 1000, 1)
+        return (
+            landmarks, features, skin_tone, frame_dimensions, pd_ratio,
+            rf_shape, cnn_shape, ab_agreement, detected_shape, confidence,
+            classifier_ms, wearing_glasses, glasses_conf, head_pose, inference_ms,
+        )
+
+    pipeline_out = await run_in_threadpool(_run_ml_pipeline)
+    if pipeline_out is None:
         raise HTTPException(status_code=422, detail="No face detected in image")
 
-    features = extract_geometric_features(landmarks)
-    skin_tone = analyze_skin_tone(img, landmarks)
-    frame_dimensions = compute_frame_dimensions_mm(landmarks)
-    pd_ratio = round(features["pd_to_face_width_ratio"], 4)
-
-    t_cls = time.perf_counter()
-    rf_shape, cnn_shape, ab_agreement = None, None, None
-    if cnn_model is not None and fusion_bundle is not None:
-        bx1, by1, bx2, by2 = [int(v) for v in landmarks["bbox"]]
-        face_crop = img[max(0, by1):max(0, by2), max(0, bx1):max(0, bx2)]
-        if face_crop.size == 0:
-            face_crop = img
-        pil_crop = Image.fromarray(cv2.cvtColor(face_crop, cv2.COLOR_BGR2RGB))
-        with torch.no_grad():
-            cnn_probs = torch.softmax(cnn_model(cnn_transform(pil_crop).unsqueeze(0)), dim=1).numpy()[0]
-        X_geo = np.array([[features[c] for c in FEATURE_COLUMNS]])
-        rf_probs = fusion_bundle["rf"].predict_proba(X_geo)[0]
-        classes_list = fusion_bundle["classes"]
-        cnn_shape = str(classes_list[int(np.argmax(cnn_probs))])
-        rf_shape = str(classes_list[int(np.argmax(rf_probs))])
-        ab_agreement = cnn_shape == rf_shape
-
-        alpha = fusion_bundle["alpha"]
-        probs = alpha * cnn_probs + (1.0 - alpha) * rf_probs
-        best_idx = int(np.argmax(probs))
-        detected_shape = str(classes_list[best_idx])
-        confidence = round(float(probs[best_idx]), 4)
-    elif classifier is not None:
-        X = pd.DataFrame([features])[FEATURE_COLUMNS]
-        probs = classifier.predict_proba(X)[0]
-        best_idx = int(np.argmax(probs))
-        detected_shape = str(classifier.classes_[best_idx])
-        confidence = round(float(probs[best_idx]), 4)
-    else:
-        detected_shape = "Oval"
-        confidence = 0.0
-    classifier_ms = round((time.perf_counter() - t_cls) * 1000.0, 2)
-
-    wearing_glasses, glasses_conf = detector.detect_glasses(img, landmarks.get("bbox"))
-    head_pose = detector.estimate_head_pose(landmarks, img.shape)
-    inference_ms = round((time.perf_counter() - t0) * 1000, 1)
+    (
+        landmarks, features, skin_tone, frame_dimensions, pd_ratio,
+        rf_shape, cnn_shape, ab_agreement, detected_shape, confidence,
+        classifier_ms, wearing_glasses, glasses_conf, head_pose, inference_ms,
+    ) = pipeline_out
 
     yolo_ms = getattr(detector, "last_yolo_ms", 0.0)
     mediapipe_ms = getattr(detector, "last_mediapipe_ms", 0.0)

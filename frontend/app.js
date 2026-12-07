@@ -308,9 +308,11 @@ function initFaceMesh() {
   });
 }
 
-function trackLoop() {
+let lastMeshTime = 0;
+function trackLoop(now = 0) {
   if (!isTracking) return;
-  if (faceMesh && video.readyState >= 2 && !isProcessingFrame) {
+  if (faceMesh && video.readyState >= 2 && !isProcessingFrame && now - lastMeshTime >= 55) {
+    lastMeshTime = now;
     isProcessingFrame = true;
     faceMesh.send({ image: video }).catch(() => { isProcessingFrame = false; });
   }
@@ -325,11 +327,15 @@ startCamBtn.addEventListener("click", async () => {
   try {
     uploadedPhoto.hidden = true;
     video.hidden = false;
-    const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 480 }, height: { ideal: 360 }, facingMode: "user" },
+      audio: false,
+    });
     video.srcObject = stream;
     video.onloadedmetadata = () => {
-      canvas.width = video.videoWidth || 640;
-      canvas.height = video.videoHeight || 480;
+      canvas.width = video.videoWidth || 480;
+      canvas.height = video.videoHeight || 360;
+      if (videoWrapper) videoWrapper.style.aspectRatio = `${canvas.width} / ${canvas.height}`;
       initFaceMesh();
       isTracking = true;
       trackLoop();
@@ -340,6 +346,20 @@ startCamBtn.addEventListener("click", async () => {
   }
 });
 
+let compressedUploadBlob = null;
+function compressImageElement(imgEl, maxW = 480) {
+  const natW = imgEl.naturalWidth || 480;
+  const natH = imgEl.naturalHeight || 360;
+  const scale = natW > maxW ? maxW / natW : 1.0;
+  const w = Math.round(natW * scale);
+  const h = Math.round(natH * scale);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  c.getContext("2d").drawImage(imgEl, 0, 0, w, h);
+  return new Promise((resolve) => c.toBlob((b) => resolve({ blob: b, w, h }), "image/jpeg", 0.85));
+}
+
 uploadBtn.addEventListener("click", () => photoUpload.click());
 photoUpload.addEventListener("change", (e) => {
   const file = e.target.files[0];
@@ -348,12 +368,15 @@ photoUpload.addEventListener("change", (e) => {
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   const reader = new FileReader();
   reader.onload = (ev) => {
-    uploadedPhoto.onload = () => {
+    uploadedPhoto.onload = async () => {
       video.hidden = true;
       uploadedPhoto.hidden = false;
-      canvas.width = uploadedPhoto.naturalWidth || 640;
-      canvas.height = uploadedPhoto.naturalHeight || 480;
-      analyzeBlob(file);
+      const { blob, w, h } = await compressImageElement(uploadedPhoto, 480);
+      compressedUploadBlob = blob || file;
+      canvas.width = w;
+      canvas.height = h;
+      if (videoWrapper) videoWrapper.style.aspectRatio = `${w} / ${h}`;
+      analyzeBlob(compressedUploadBlob);
     };
     uploadedPhoto.src = ev.target.result;
   };
@@ -412,13 +435,16 @@ async function analyzeBlob(blob) {
 }
 
 analyzeBtn.addEventListener("click", () => {
-  if (!uploadedPhoto.hidden && photoUpload.files[0]) { analyzeBlob(photoUpload.files[0]); return; }
+  if (!uploadedPhoto.hidden && (compressedUploadBlob || photoUpload.files[0])) {
+    analyzeBlob(compressedUploadBlob || photoUpload.files[0]);
+    return;
+  }
   if (!video.srcObject) { showToast("Start camera or upload a photo first."); return; }
   const temp = document.createElement("canvas");
-  temp.width = video.videoWidth || 640;
-  temp.height = video.videoHeight || 480;
-  temp.getContext("2d").drawImage(video, 0, 0);
-  temp.toBlob((blob) => analyzeBlob(blob), "image/jpeg");
+  temp.width = canvas.width || 480;
+  temp.height = canvas.height || 360;
+  temp.getContext("2d").drawImage(video, 0, 0, temp.width, temp.height);
+  temp.toBlob((blob) => analyzeBlob(blob), "image/jpeg", 0.85);
 });
 
 function selectFrameImage(src) {
@@ -537,31 +563,36 @@ function drawGlassesOverlay() {
       ctx.clip();
     }
 
+    const drawLensRect = (x, y, w, h) => {
+      if (ctx.roundRect) ctx.roundRect(x, y, w, h, 12);
+      else ctx.rect(x, y, w, h);
+    };
+
     if (activeLensTint && activeLensTint !== "none") {
       ctx.fillStyle = activeLensTint;
       const lw = glassesWidth * 0.36;
       const lh = glassesHeight * 0.64;
       ctx.beginPath();
-      ctx.roundRect(-glassesWidth * 0.43, -lh / 2, lw, lh, 14);
-      ctx.roundRect(glassesWidth * 0.07, -lh / 2, lw, lh, 14);
+      drawLensRect(-glassesWidth * 0.43, -lh / 2, lw, lh);
+      drawLensRect(glassesWidth * 0.07, -lh / 2, lw, lh);
       ctx.fill();
     }
 
     const lightFactor = window.latestLightingFactor || 1.0;
-    ctx.filter = `brightness(${lightFactor}) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.28))`;
+    ctx.globalAlpha = Math.max(0.82, Math.min(1.0, 0.72 + lightFactor * 0.25));
     ctx.drawImage(frameImg, -glassesWidth / 2, -glassesHeight / 2, glassesWidth, glassesHeight);
-    ctx.filter = "none";
+    ctx.globalAlpha = 1.0;
 
     const glareGrad = ctx.createLinearGradient(-glassesWidth * 0.4, -glassesHeight * 0.4, glassesWidth * 0.4, glassesHeight * 0.4);
     glareGrad.addColorStop(0, "rgba(255, 255, 255, 0.0)");
-    glareGrad.addColorStop(0.45, "rgba(255, 255, 255, 0.16)");
+    glareGrad.addColorStop(0.45, "rgba(255, 255, 255, 0.14)");
     glareGrad.addColorStop(0.55, "rgba(255, 255, 255, 0.0)");
     ctx.fillStyle = glareGrad;
     const gw = glassesWidth * 0.34;
     const gh = glassesHeight * 0.56;
     ctx.beginPath();
-    ctx.roundRect(-glassesWidth * 0.42, -gh / 2, gw, gh, 12);
-    ctx.roundRect(glassesWidth * 0.08, -gh / 2, gw, gh, 12);
+    drawLensRect(-glassesWidth * 0.42, -gh / 2, gw, gh);
+    drawLensRect(glassesWidth * 0.08, -gh / 2, gw, gh);
     ctx.fill();
 
     ctx.restore();
