@@ -84,26 +84,33 @@ class FaceDetector:
         )
 
     def extract_landmarks(self, image_bgr: np.ndarray) -> Optional[Dict[str, Tuple[float, float]]]:
-        """Detect face with YOLO, crop, and extract key MediaPipe landmarks in image coordinates."""
-        t_y = time.perf_counter()
-        bbox = self.detect_face_bbox(image_bgr)
-        self.last_yolo_ms = round((time.perf_counter() - t_y) * 1000.0, 2)
-
-        if bbox is None:
-            # Fallback: run MediaPipe on full image if YOLO misses
-            x1, y1, x2, y2 = 0, 0, image_bgr.shape[1], image_bgr.shape[0]
-        else:
-            x1, y1, x2, y2 = bbox
-
-        crop = image_bgr[y1:y2, x1:x2]
-        if crop.size == 0:
-            self.last_mediapipe_ms = 0.0
-            return None
+        """Extract key MediaPipe landmarks directly first (~12ms), falling back to YOLOv8n crop if needed."""
+        h, w = image_bgr.shape[:2]
+        x1, y1, x2, y2 = 0, 0, w, h
+        crop = image_bgr
 
         t_m = time.perf_counter()
-        crop_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
-        res = self.face_mesh.process(crop_rgb)
-        self.last_mediapipe_ms = round((time.perf_counter() - t_m) * 1000.0, 2)
+        res = self.face_mesh.process(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+        mp_ms = (time.perf_counter() - t_m) * 1000.0
+        self.last_yolo_ms = 0.0
+
+        if not res.multi_face_landmarks:
+            t_y = time.perf_counter()
+            bbox = self.detect_face_bbox(image_bgr)
+            self.last_yolo_ms = round((time.perf_counter() - t_y) * 1000.0, 2)
+            if bbox is None:
+                self.last_mediapipe_ms = round(mp_ms, 2)
+                return None
+            x1, y1, x2, y2 = bbox
+            crop = image_bgr[y1:y2, x1:x2]
+            if crop.size == 0:
+                self.last_mediapipe_ms = round(mp_ms, 2)
+                return None
+            t_m2 = time.perf_counter()
+            res = self.face_mesh.process(cv2.cvtColor(crop, cv2.COLOR_BGR2RGB))
+            mp_ms += (time.perf_counter() - t_m2) * 1000.0
+
+        self.last_mediapipe_ms = round(mp_ms, 2)
         if not res.multi_face_landmarks:
             return None
 
@@ -123,7 +130,19 @@ class FaceDetector:
             (points["right_eye_inner"][0] + points["right_eye_outer"][0]) / 2.0,
             (points["right_eye_inner"][1] + points["right_eye_outer"][1]) / 2.0,
         )
-        points["bbox"] = (float(x1), float(y1), float(x2), float(y2))
+
+        # Derive a padded face bbox from landmarks when YOLO fast-skipped
+        xs = [lm[i].x * cw + x1 for i in (234, 454, 10, 152, 54, 284, 172, 397)]
+        ys = [lm[i].y * ch + y1 for i in (10, 152, 234, 454)]
+        bx1, bx2 = min(xs), max(xs)
+        by1, by2 = min(ys), max(ys)
+        bw, bh = bx2 - bx1, by2 - by1
+        points["bbox"] = (
+            float(max(0, int(bx1 - bw * 0.14))),
+            float(max(0, int(by1 - bh * 0.18))),
+            float(min(w, int(bx2 + bw * 0.14))),
+            float(min(h, int(by2 + bh * 0.10))),
+        )
         return points
 
     def detect_glasses(
@@ -140,7 +159,7 @@ class FaceDetector:
         else:
             crop = image_bgr
 
-        res = self.glasses_yolo.predict(crop, conf=0.5, imgsz=160, verbose=False)
+        res = self.glasses_yolo.predict(crop, conf=0.5, imgsz=128, verbose=False)
         if not res or len(res[0].boxes) == 0:
             return False, 0.0
         max_conf = float(res[0].boxes.conf.max())

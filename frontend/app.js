@@ -247,6 +247,8 @@ let latestFaces = [];
 let targetPoses = [];
 let latestPoses = [];
 let isProcessingFrame = false;
+let isScanning = false;
+let overlayDirty = false;
 
 function lerp(a, b, t) {
   return a + (b - a) * t;
@@ -254,22 +256,32 @@ function lerp(a, b, t) {
 
 function smoothFaces() {
   const alpha = 0.35;
+  let changed = overlayDirty;
+  overlayDirty = false;
   latestFaces = targetFaces.map((target, idx) => {
     const prev = latestFaces[idx];
-    if (!prev) return target;
+    if (!prev) { changed = true; return target; }
     const out = {};
     for (const key of Object.keys(target)) {
-      out[key] = [lerp(prev[key][0], target[key][0], alpha), lerp(prev[key][1], target[key][1], alpha)];
+      const dx = Math.abs(target[key][0] - prev[key][0]);
+      const dy = Math.abs(target[key][1] - prev[key][1]);
+      if (dx > 0.25 || dy > 0.25) {
+        changed = true;
+        out[key] = [lerp(prev[key][0], target[key][0], alpha), lerp(prev[key][1], target[key][1], alpha)];
+      } else {
+        out[key] = [target[key][0], target[key][1]];
+      }
     }
     return out;
   });
   latestPoses = targetPoses.map((tp, idx) => {
     const prev = latestPoses[idx];
-    if (!prev) return { ...tp };
+    if (!prev) { changed = true; return { ...tp }; }
     return { yaw: lerp(prev.yaw, tp.yaw, alpha), pitch: lerp(prev.pitch, tp.pitch, alpha) };
   });
   latestLandmarks = latestFaces[0] || null;
   latestPose = latestPoses[0] || { yaw: 0, pitch: 0 };
+  return changed;
 }
 
 function initFaceMesh() {
@@ -281,9 +293,9 @@ function initFaceMesh() {
   faceMesh.onResults((results) => {
     isProcessingFrame = false;
     if (!results.multiFaceLandmarks?.length) {
+      if (latestFaces.length) ctx.clearRect(0, 0, canvas.width, canvas.height);
       targetFaces = [];
       latestFaces = [];
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
       return;
     }
     const w = canvas.width, h = canvas.height;
@@ -305,19 +317,19 @@ function initFaceMesh() {
     parsed.sort((a, b) => a.face.nose_bridge[0] - b.face.nose_bridge[0]);
     targetFaces = parsed.map((p) => p.face);
     targetPoses = parsed.map((p) => p.pose);
+    overlayDirty = true;
   });
 }
 
 let lastMeshTime = 0;
 function trackLoop(now = 0) {
   if (!isTracking) return;
-  if (faceMesh && video.readyState >= 2 && !isProcessingFrame && now - lastMeshTime >= 55) {
+  if (!isScanning && faceMesh && video.readyState >= 2 && !isProcessingFrame && now - lastMeshTime >= 65) {
     lastMeshTime = now;
     isProcessingFrame = true;
     faceMesh.send({ image: video }).catch(() => { isProcessingFrame = false; });
   }
-  if (targetFaces.length) {
-    smoothFaces();
+  if (!isScanning && targetFaces.length && smoothFaces()) {
     drawGlassesOverlay();
   }
   requestAnimationFrame(trackLoop);
@@ -347,9 +359,9 @@ startCamBtn.addEventListener("click", async () => {
 });
 
 let compressedUploadBlob = null;
-function compressImageElement(imgEl, maxW = 480) {
-  const natW = imgEl.naturalWidth || 480;
-  const natH = imgEl.naturalHeight || 360;
+function compressImageElement(imgEl, maxW = 360) {
+  const natW = imgEl.naturalWidth || 360;
+  const natH = imgEl.naturalHeight || 270;
   const scale = natW > maxW ? maxW / natW : 1.0;
   const w = Math.round(natW * scale);
   const h = Math.round(natH * scale);
@@ -357,7 +369,7 @@ function compressImageElement(imgEl, maxW = 480) {
   c.width = w;
   c.height = h;
   c.getContext("2d").drawImage(imgEl, 0, 0, w, h);
-  return new Promise((resolve) => c.toBlob((b) => resolve({ blob: b, w, h }), "image/jpeg", 0.85));
+  return new Promise((resolve) => c.toBlob((b) => resolve({ blob: b, w, h }), "image/jpeg", 0.80));
 }
 
 uploadBtn.addEventListener("click", () => photoUpload.click());
@@ -371,7 +383,7 @@ photoUpload.addEventListener("change", (e) => {
     uploadedPhoto.onload = async () => {
       video.hidden = true;
       uploadedPhoto.hidden = false;
-      const { blob, w, h } = await compressImageElement(uploadedPhoto, 480);
+      const { blob, w, h } = await compressImageElement(uploadedPhoto, 360);
       compressedUploadBlob = blob || file;
       canvas.width = w;
       canvas.height = h;
@@ -383,8 +395,10 @@ photoUpload.addEventListener("change", (e) => {
   reader.readAsDataURL(file);
 });
 
-async function analyzeBlob(blob) {
+async function analyzeBlob(blob, landmarkScale = 1) {
   const wrapper = document.getElementById("videoWrapper");
+  isScanning = true;
+  document.body.classList.add("is-scanning");
   wrapper?.classList.add("scanning");
   const formData = new FormData();
   formData.append("file", blob, "frame.jpg");
@@ -401,7 +415,15 @@ async function analyzeBlob(blob) {
     }
     const data = await res.json();
     lastLogId = data.log_id || null;
-    latestLandmarks = data.landmarks || null;
+    let lm = data.landmarks || null;
+    if (lm && landmarkScale !== 1) {
+      const scaled = {};
+      for (const [k, pt] of Object.entries(lm)) {
+        scaled[k] = [pt[0] * landmarkScale, pt[1] * landmarkScale];
+      }
+      lm = scaled;
+    }
+    latestLandmarks = lm;
     latestFaces = latestLandmarks ? [latestLandmarks] : [];
     if (data.head_pose) {
       latestPose = { yaw: data.head_pose.yaw || 0, pitch: data.head_pose.pitch || 0 };
@@ -430,6 +452,8 @@ async function analyzeBlob(blob) {
     drawGlassesOverlay();
     showToast(data.warning || `Detected ${data.face_shape} face • ${data.recommended_size} fit`);
   } finally {
+    isScanning = false;
+    document.body.classList.remove("is-scanning");
     wrapper?.classList.remove("scanning");
   }
 }
@@ -440,11 +464,16 @@ analyzeBtn.addEventListener("click", () => {
     return;
   }
   if (!video.srcObject) { showToast("Start camera or upload a photo first."); return; }
+  const cw = canvas.width || 480;
+  const ch = canvas.height || 360;
+  const sendW = Math.min(cw, 360);
+  const sendH = Math.max(1, Math.round(ch * (sendW / cw)));
   const temp = document.createElement("canvas");
-  temp.width = canvas.width || 480;
-  temp.height = canvas.height || 360;
-  temp.getContext("2d").drawImage(video, 0, 0, temp.width, temp.height);
-  temp.toBlob((blob) => analyzeBlob(blob), "image/jpeg", 0.85);
+  temp.width = sendW;
+  temp.height = sendH;
+  temp.getContext("2d").drawImage(video, 0, 0, sendW, sendH);
+  const landmarkScale = cw / sendW;
+  temp.toBlob((blob) => analyzeBlob(blob, landmarkScale), "image/jpeg", 0.80);
 });
 
 function selectFrameImage(src) {
@@ -459,6 +488,7 @@ function selectFrameImage(src) {
 
 function renderFrameCards(container, frames, switchToStudio) {
   if (!frames.length) { container.innerHTML = "<p>No matching frames found.</p>"; return; }
+  const imgAttrs = switchToStudio ? 'loading="lazy" decoding="async"' : 'loading="eager" decoding="async"';
   container.innerHTML = frames
     .map((f, idx) => {
       const wished = wishlist.has(f.id);
@@ -466,7 +496,7 @@ function renderFrameCards(container, frames, switchToStudio) {
       return `
       <div class="frame-card" data-img="${f.image_path}" style="animation-delay:${idx * 50}ms;">
         ${matchBadge}
-        <img src="${f.image_path}" alt="${f.name}" loading="lazy" />
+        <img src="${f.image_path}" alt="${f.name}" ${imgAttrs} />
         <h4>${f.name}</h4>
         <p>${f.style} • ${f.size_category} • ★ 4.8</p>
         <div class="price">₹${f.price_inr}</div>
@@ -683,3 +713,12 @@ document.getElementById("checkoutBtn")?.addEventListener("click", () => {
   showToast("Order placed! Thank you for shopping with Lenskart AI.");
 });
 updateCartUI();
+setTimeout(() => {
+  if (!allFramesCache.length) {
+    fetch("/api/frames")
+      .then((r) => r.json())
+      .then((d) => { allFramesCache = d.frames || []; })
+      .catch(() => {});
+  }
+}, 900);
+

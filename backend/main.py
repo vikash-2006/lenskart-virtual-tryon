@@ -38,6 +38,8 @@ CNN_PATH = os.path.join(MODELS_DIR, "mobilenetv3_face_shape.pth")
 FUSION_PATH = os.path.join(MODELS_DIR, "face_shape_fusion.pkl")
 
 fusion_bundle = joblib.load(FUSION_PATH) if os.path.exists(FUSION_PATH) else None
+if fusion_bundle is not None and hasattr(fusion_bundle.get("rf"), "n_jobs"):
+    fusion_bundle["rf"].n_jobs = 1
 cnn_model = None
 cnn_transform = transforms.Compose([
     transforms.Resize((160, 160)),
@@ -58,6 +60,32 @@ if fusion_bundle is not None and os.path.exists(CNN_PATH):
         cnn_quantized = False
 
 classifier = joblib.load(MODEL_PATH) if (cnn_model is None and os.path.exists(MODEL_PATH)) else None
+if classifier is not None and hasattr(classifier, "n_jobs"):
+    classifier.n_jobs = 1
+
+
+@app.on_event("startup")
+def _schedule_warmup():
+    import threading
+
+    def _warmup():
+        try:
+            dummy = np.full((160, 160, 3), 128, dtype=np.uint8)
+            cv2.cvtColor(dummy, cv2.COLOR_BGR2LAB)
+            detector.face_mesh.process(dummy)
+            if cnn_model is not None:
+                with torch.no_grad():
+                    _ = cnn_model(torch.zeros((1, 3, 160, 160), dtype=torch.float32))
+            if fusion_bundle is not None:
+                _ = fusion_bundle["rf"].predict_proba(np.zeros((1, len(FEATURE_COLUMNS))))
+            if detector.glasses_yolo is not None:
+                detector.glasses_yolo.predict(dummy, conf=0.5, imgsz=128, verbose=False)
+            logger.info("Background ML warmup complete")
+        except Exception as exc:
+            logger.warning("Warmup skipped: %s", exc)
+
+    threading.Thread(target=_warmup, daemon=True).start()
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -120,7 +148,7 @@ async def analyze_face(file: UploadFile = File(...)):
     """
     Analyze uploaded/webcam face image:
     1. Decode image with OpenCV
-    2. Run YOLO + MediaPipe Face Mesh + trained classifier
+    2. Run MediaPipe Face Mesh (YOLO fallback) + hybrid CNN/RF classifier
     3. Query MySQL for matching frames & log the result
     """
     contents = await file.read()
@@ -130,9 +158,9 @@ async def analyze_face(file: UploadFile = File(...)):
         raise HTTPException(status_code=400, detail="Invalid image file")
 
     scale = 1.0
-    if img.shape[1] > 480:
-        scale = 480.0 / img.shape[1]
-        img = cv2.resize(img, (480, int(img.shape[0] * scale)), interpolation=cv2.INTER_AREA)
+    if img.shape[1] > 360:
+        scale = 360.0 / img.shape[1]
+        img = cv2.resize(img, (360, int(img.shape[0] * scale)), interpolation=cv2.INTER_AREA)
 
     def _run_ml_pipeline():
         t0 = time.perf_counter()

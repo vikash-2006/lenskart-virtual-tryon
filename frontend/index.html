@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=21" />
+  <link rel="stylesheet" href="/static/style.css?v=22" />
 </head>
 <body>
   <!-- Ambient Animated Background Orbs & Noise -->
@@ -109,7 +109,7 @@
               <img id="uploadedPhoto" alt="Uploaded face" hidden />
               <canvas id="overlay"></canvas>
               <div class="scan-overlay" aria-hidden="true">
-                <div class="scan-line"></div>
+                <div class="scan-track"><div class="scan-line"></div></div>
               </div>
             </div>
             <div class="controls">
@@ -277,6 +277,6 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
-  <script src="/static/app.js?v=21"></script>
+  <script src="/static/app.js?v=22"></script>
 </body>
 </html>
