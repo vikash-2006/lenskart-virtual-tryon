@@ -450,6 +450,9 @@ async function analyzeBlob(blob, landmarkScale = 1) {
     `;
     renderFrameCards(framesList, window.lastRecommendedFrames, false);
     drawGlassesOverlay();
+    analyzeBtn.textContent = "↻ Rescan Face";
+    const postScanActions = document.getElementById("postScanActions");
+    if (postScanActions) postScanActions.hidden = false;
     showToast(data.warning || `Detected ${data.face_shape} face • ${data.recommended_size} fit`);
   } finally {
     isScanning = false;
@@ -458,7 +461,7 @@ async function analyzeBlob(blob, landmarkScale = 1) {
   }
 }
 
-analyzeBtn.addEventListener("click", () => {
+function triggerScan() {
   if (!uploadedPhoto.hidden && (compressedUploadBlob || photoUpload.files[0])) {
     analyzeBlob(compressedUploadBlob || photoUpload.files[0]);
     return;
@@ -474,6 +477,48 @@ analyzeBtn.addEventListener("click", () => {
   temp.getContext("2d").drawImage(video, 0, 0, sendW, sendH);
   const landmarkScale = cw / sendW;
   temp.toBlob((blob) => analyzeBlob(blob, landmarkScale), "image/jpeg", 0.80);
+}
+
+analyzeBtn.addEventListener("click", triggerScan);
+document.getElementById("rescanBtn")?.addEventListener("click", () => {
+  document.getElementById("videoWrapper")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  triggerScan();
+});
+
+document.getElementById("newPersonBtn")?.addEventListener("click", () => {
+  lastLogId = null;
+  compressedUploadBlob = null;
+  if (photoUpload) photoUpload.value = "";
+  latestLandmarks = null;
+  latestFaces = [];
+  targetFaces = [];
+  latestPoses = [];
+  targetPoses = [];
+  selectedFrameImg = null;
+  selectedFrameImgs = [null, null];
+  window.lastRecommendedFrames = [];
+  frameScale = 1.05;
+  if (sizeSlider) sizeSlider.value = "1.05";
+  if (sizeVal) sizeVal.textContent = "1.05x";
+  setFrameOffsetY(0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+  if (!video.srcObject) {
+    uploadedPhoto.hidden = true;
+    uploadedPhoto.removeAttribute("src");
+    video.hidden = false;
+  } else {
+    uploadedPhoto.hidden = true;
+    video.hidden = false;
+  }
+
+  analyzeBtn.textContent = "Analyze & Recommend";
+  const postScanActions = document.getElementById("postScanActions");
+  if (postScanActions) postScanActions.hidden = true;
+  analysisResult.innerHTML = "<p>Ready for a <strong>new person</strong>! Position face in camera or upload a photo, then click <strong>Analyze &amp; Recommend</strong>.</p>";
+  framesList.innerHTML = "";
+  document.getElementById("videoWrapper")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  showToast("Cleared! Ready for a new person to scan.");
 });
 
 function selectFrameImage(src) {

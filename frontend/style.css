@@ -199,6 +199,9 @@ body.is-scanning .orb { animation-play-state: paused; }
   padding-right: 6px;
 }
 .analysis-box p { margin-bottom: 0.35rem; }
+.post-scan-actions { display: flex; flex-wrap: wrap; gap: 0.65rem; animation: fadeUp 0.25s ease-out; }
+.post-scan-actions[hidden] { display: none; }
+.post-scan-actions button { flex: 1 1 160px; }
 
 /* Luxury Frame Cards */
 .frames-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 1.1rem; }

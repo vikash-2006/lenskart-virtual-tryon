@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/style.css?v=22" />
+  <link rel="stylesheet" href="/static/style.css?v=23" />
 </head>
 <body>
   <!-- Ambient Animated Background Orbs & Noise -->
@@ -150,6 +150,10 @@
             <div id="analysisResult" class="glass-card analysis-box">
               <p>Start your camera or upload a photo, then click <strong>Analyze & Recommend</strong>.</p>
             </div>
+            <div id="postScanActions" class="post-scan-actions" hidden>
+              <button type="button" id="rescanBtn" class="btn-secondary">↻ Rescan Face</button>
+              <button type="button" id="newPersonBtn" class="btn-primary">👤 New Person / Scan Again</button>
+            </div>
             <h2>Recommended For You</h2>
             <div id="framesList" class="frames-grid"></div>
           </div>
@@ -277,6 +281,6 @@
   <div id="toastContainer" class="toast-container"></div>
 
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
-  <script src="/static/app.js?v=22"></script>
+  <script src="/static/app.js?v=23"></script>
 </body>
 </html>
