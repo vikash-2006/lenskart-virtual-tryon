@@ -95,9 +95,14 @@ PART 4: DOCKER RUN (FASTAPI + MYSQL)
   docker compose up --build
 
 --------------------------------------------------------------------------------
-PART 5: GITHUB UPLOAD & CLOUD DEPLOYMENT (RENDER)
+PART 5: GITHUB UPLOAD & CLOUD DEPLOYMENT (100% FREE 16GB RAM ON HUGGING FACE)
 --------------------------------------------------------------------------------
+NOTE: This ML backend uses ~501 MB RAM at startup (YOLO + MediaPipe + INT8 CNN + RF).
+      Render's free tier is 512 MB (may OOM), so use Hugging Face Spaces (16 GB FREE)
+      or Render Starter (2 GB RAM) / Railway.
+
 Step 1: Push project to GitHub
+  cd /Users/apple/Downloads/lenskart-virtual-tryon
   git init
   git add .
   git commit -m "Lenskart AI Virtual Try-On & Frame Recommender"
@@ -105,7 +110,13 @@ Step 1: Push project to GitHub
   git remote add origin https://github.com/<your-username>/<your-repo>.git
   git push -u origin main
 
-Step 2: Deploy on Render (1-click)
+Step 2A: Deploy FREE on Hugging Face Spaces (16 GB RAM, Docker)
+  1. Go to https://huggingface.co/new-space
+  2. Choose SDK: Docker (Blank), Hardware: CPU basic (16 GB RAM - Free)
+  3. Push or connect your GitHub repo and set Space variable: PORT=7860
+     (or add app_port: 8000 to your Space README.md YAML header)
+
+Step 2B: Deploy on Render (Starter 2 GB Plan) / Railway
   1. Go to https://render.com -> New -> Blueprint (or Web Service)
   2. Connect your GitHub repository
   3. Render auto-detects render.yaml & Dockerfile and deploys live!
