@@ -1,0 +1,112 @@
+================================================================================
+LENSKART AI — VIRTUAL EYEWEAR TRY-ON & FRAME RECOMMENDER (COMPLETE STEPS)
+================================================================================
+
+--------------------------------------------------------------------------------
+QUICK RUN COMMANDS (COPY & PASTE IN TERMINAL TO START APP)
+--------------------------------------------------------------------------------
+1) One-line Run (Without MySQL password):
+  cd /Users/apple/Downloads/lenskart-virtual-tryon && PYTHONPATH=. ./venv/bin/uvicorn backend.main:app --reload
+
+2) One-line Run (With MySQL connected):
+  cd /Users/apple/Downloads/lenskart-virtual-tryon && MYSQL_PASSWORD=your_mysql_password PYTHONPATH=. ./venv/bin/uvicorn backend.main:app --reload
+
+3) Open App in Browser:
+  open http://127.0.0.1:8000
+
+4) Stop Server:
+  Press Ctrl + C in terminal
+
+5) Run All Tests:
+  cd /Users/apple/Downloads/lenskart-virtual-tryon && PYTHONPATH=. ./venv/bin/python -m unittest discover -s tests -v
+
+6) Run CPU Benchmark:
+  cd /Users/apple/Downloads/lenskart-virtual-tryon && PYTHONPATH=. ./venv/bin/python scripts/benchmark.py
+
+7) Run with Docker (FastAPI + MySQL):
+  cd /Users/apple/Downloads/lenskart-virtual-tryon && docker compose up --build
+
+--------------------------------------------------------------------------------
+PART 1: PROJECT SETUP & INSTALLATION (ONE-TIME)
+--------------------------------------------------------------------------------
+Step 1: Go to project directory
+  cd /Users/apple/Downloads/lenskart-virtual-tryon
+
+Step 2: Create & activate Python 3.10 virtual environment
+  python3.10 -m venv venv
+  source venv/bin/activate
+
+Step 3: Install all dependencies
+  pip install -r requirements.txt
+
+Step 4: Verify Python environment & ML packages
+  PYTHONPATH=. python scripts/verify_env.py
+
+Step 5: Setup MySQL database (optional — app also has 30-frame fallback catalog)
+  mysql -u root -p < database/schema.sql
+
+--------------------------------------------------------------------------------
+PART 2: MODEL TRAINING & EVALUATION (ALREADY TRAINED IN models/ & reports/)
+--------------------------------------------------------------------------------
+Step 6: Train baseline geometric face-shape classifier (RandomForest / HistGB)
+  PYTHONPATH=. python src/train_classifier.py
+
+Step 7: Train Hybrid MobileNetV3-Small + Geometric RF Fusion (0.7650 F1) & plots
+  PYTHONPATH=. python src/train_hybrid_cnn.py
+
+Step 8: Train Custom YOLOv8n Eyeglasses Detector (mAP@50: 0.9950)
+  PYTHONPATH=. python src/train_glasses_detector.py
+
+Step 9: Run CPU inference latency & FPS benchmark
+  PYTHONPATH=. python scripts/benchmark.py
+
+Step 10: Run unit & API integration tests (7 tests)
+  PYTHONPATH=. python -m unittest discover -s tests -v
+
+--------------------------------------------------------------------------------
+PART 3: HOW TO RUN THE APP LOCALLY
+--------------------------------------------------------------------------------
+Option A (With MySQL connected):
+  cd /Users/apple/Downloads/lenskart-virtual-tryon
+  source venv/bin/activate
+  MYSQL_PASSWORD=your_mysql_password PYTHONPATH=. uvicorn backend.main:app --reload
+
+Option B (Quick run without MySQL password — uses 30-frame fallback catalog):
+  cd /Users/apple/Downloads/lenskart-virtual-tryon
+  source venv/bin/activate
+  PYTHONPATH=. uvicorn backend.main:app --reload
+
+Then open in browser:
+  http://127.0.0.1:8000
+
+Where logs are stored:
+  logs/app.log (inference telemetry, drift alerts, DB warnings)
+
+Useful API endpoints:
+  http://127.0.0.1:8000/api/health     -> Health & MySQL status
+  http://127.0.0.1:8000/api/frames     -> 30 eyewear frames catalog
+  http://127.0.0.1:8000/api/analytics  -> Face shape analytics
+  http://127.0.0.1:8000/api/telemetry  -> Stage latencies & A/B agreement
+  http://127.0.0.1:8000/metrics        -> Prometheus metrics
+
+--------------------------------------------------------------------------------
+PART 4: DOCKER RUN (FASTAPI + MYSQL)
+--------------------------------------------------------------------------------
+  docker compose up --build
+
+--------------------------------------------------------------------------------
+PART 5: GITHUB UPLOAD & CLOUD DEPLOYMENT (RENDER)
+--------------------------------------------------------------------------------
+Step 1: Push project to GitHub
+  git init
+  git add .
+  git commit -m "Lenskart AI Virtual Try-On & Frame Recommender"
+  git branch -M main
+  git remote add origin https://github.com/<your-username>/<your-repo>.git
+  git push -u origin main
+
+Step 2: Deploy on Render (1-click)
+  1. Go to https://render.com -> New -> Blueprint (or Web Service)
+  2. Connect your GitHub repository
+  3. Render auto-detects render.yaml & Dockerfile and deploys live!
+================================================================================
