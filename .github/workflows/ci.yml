@@ -1,0 +1,22 @@
+name: Lenskart AI CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+          cache: "pip"
+      - name: Install system libs & dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y libgl1 libglib2.0-0
+          pip install -r requirements.txt
+      - name: Run unit & integration tests
+        run: PYTHONPATH=. python -m unittest discover -s tests -v

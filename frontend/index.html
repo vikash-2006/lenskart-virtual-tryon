@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lenskart AI — Luxury Virtual Eyewear Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css?v=15" />
+</head>
+<body>
+  <!-- Ambient Animated Background Orbs & Noise -->
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- Floating Glass Navbar -->
+  <header class="navbar">
+    <div class="nav-left">
+      <button id="sidebarToggle" class="icon-btn" aria-label="Toggle Sidebar">☰</button>
+      <div class="brand" data-view="landing">
+        <span class="brand-dot"></span>
+        <span>Lenskart <strong>AI</strong></span>
+      </div>
+    </div>
+
+    <div class="nav-search">
+      <span class="search-ai-icon">✦</span>
+      <input type="text" id="globalSearch" placeholder="Ask AI or search frames (Wayfarer, Aviator...)" autocomplete="off" />
+      <div id="searchSuggestions" class="search-dropdown" hidden></div>
+    </div>
+
+    <div class="nav-right">
+      <button id="cartBtn" class="icon-btn" aria-label="Shopping Cart" title="Shopping Cart">🛒 <span id="cartCount" class="cart-badge">0</span></button>
+      <button id="notifBtn" class="icon-btn" aria-label="Notifications" title="Notifications">🔔</button>
+      <button id="themeToggle" class="icon-btn" aria-label="Toggle Theme" title="Switch Light/Dark Mode">🌙</button>
+      <button id="authOpenBtn" class="avatar-btn" title="Account">
+        <span class="avatar-circle">A</span>
+        <span class="avatar-label">Sign In</span>
+      </button>
+    </div>
+  </header>
+
+  <div class="app-shell">
+    <!-- Floating Rounded Sidebar -->
+    <aside id="sidebar" class="sidebar">
+      <nav class="side-nav">
+        <button class="nav-item active" data-view="landing">🏠 <span>Overview</span></button>
+        <button class="nav-item" data-view="studio">🕶️ <span>Try-On Studio</span></button>
+        <button class="nav-item" data-view="catalog">🛍️ <span>Frame Catalog</span></button>
+        <button class="nav-item" data-view="analytics">📊 <span>Analytics</span></button>
+        <button class="nav-item" data-view="profile">⚙️ <span>Settings</span></button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="status-pill"><span class="pulse-dot"></span> <span>AI Engine Live</span></div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- 1. HERO / OVERVIEW -->
+      <section id="view-landing" class="view active">
+        <div class="hero-card">
+          <div class="hero-copy">
+            <span class="live-badge"><span class="pulse-dot"></span> Live AI Vision 2.0</span>
+            <h1>Luxury Eyewear, <span class="gradient-text">Engineered for Your Face.</span></h1>
+            <p>Experience Apple-grade precision with real-time 468-point facial geometry, instant AI face-shape classification, and 30 FPS virtual try-on.</p>
+            <div class="hero-actions">
+              <button class="btn-primary" data-goto="studio">Launch Try-On Studio →</button>
+              <button class="btn-secondary" data-goto="catalog">Explore Collection</button>
+            </div>
+          </div>
+          <div class="hero-visual">
+            <div class="floating-frame-showcase">
+              <img src="/static/frames/real_frame_1.png" alt="Featured Luxury Frame" />
+              <div class="showcase-tag">AI Match • 98% Fit</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <span class="kpi-label">Real-Time Tracking</span>
+            <strong class="kpi-value">30+ FPS</strong>
+            <span class="kpi-sub">MediaPipe 468-Point Mesh</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Geometric Precision</span>
+            <strong class="kpi-value">5 Ratios</strong>
+            <span class="kpi-sub">Scale-Invariant Fit Engine</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label">Curated Frames</span>
+            <strong class="kpi-value">30+ Styles</strong>
+            <span class="kpi-sub">Narrow • Medium • Wide</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. AI TRY-ON STUDIO -->
+      <section id="view-studio" class="view">
+        <div class="studio-grid">
+          <div class="camera-panel glass-card">
+            <div class="video-wrapper" id="videoWrapper">
+              <video id="webcam" autoplay playsinline></video>
+              <img id="uploadedPhoto" alt="Uploaded face" hidden />
+              <canvas id="overlay"></canvas>
+              <div class="scan-overlay" aria-hidden="true">
+                <div class="scan-line"></div>
+              </div>
+            </div>
+            <div class="controls">
+              <button id="startCamBtn" class="btn-secondary">Start Camera</button>
+              <button id="uploadBtn" class="btn-secondary">Upload Photo</button>
+              <input type="file" id="photoUpload" accept="image/*" hidden />
+              <button id="captureBtn" class="btn-secondary">📸 Snapshot</button>
+              <button id="compareBtn" class="btn-secondary">⚖️ Compare</button>
+              <button id="analyzeBtn" class="btn-primary">Analyze & Recommend</button>
+            </div>
+            <div class="adjust-bar">
+              <label for="sizeSlider">Frame Scale: <strong id="sizeVal">1.05x</strong></label>
+              <input type="range" id="sizeSlider" min="0.70" max="1.50" step="0.02" value="1.05" />
+              <label for="offsetYSlider" style="margin-top:0.35rem;">Vertical Position (Up / Down): <strong id="offsetYVal">0 px</strong></label>
+              <input type="range" id="offsetYSlider" min="-50" max="50" step="1" value="0" />
+              <div style="margin-top:0.5rem;">
+                <span style="display:block;margin-bottom:0.35rem;">Try-On Target (Multi-Face):</span>
+                <div class="filter-pills" id="personTargetPills">
+                  <button type="button" class="pill active" data-person="0">Person 1</button>
+                  <button type="button" class="pill" data-person="1">Person 2</button>
+                </div>
+              </div>
+              <div style="margin-top:0.5rem;">
+                <span style="display:block;margin-bottom:0.35rem;">Lens Tint:</span>
+                <div class="filter-pills" id="tintPills">
+                  <button type="button" class="pill active" data-tint="none">Clear</button>
+                  <button type="button" class="pill" data-tint="rgba(56,189,248,0.22)">Blue-Light</button>
+                  <button type="button" class="pill" data-tint="rgba(16,185,129,0.34)">Aviator Green</button>
+                  <button type="button" class="pill" data-tint="rgba(245,158,11,0.32)">Amber Sun</button>
+                  <button type="button" class="pill" data-tint="rgba(15,23,42,0.52)">Polarized</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="results-panel">
+            <h2>AI Face Analysis</h2>
+            <div id="analysisResult" class="glass-card analysis-box">
+              <p>Start your camera or upload a photo, then click <strong>Analyze & Recommend</strong>.</p>
+            </div>
+            <h2>Recommended For You</h2>
+            <div id="framesList" class="frames-grid"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. LUXURY FRAME CATALOG -->
+      <section id="view-catalog" class="view">
+        <div class="view-header">
+          <h2>Curated Eyewear Collection</h2>
+          <div class="filter-pills">
+            <button class="pill active" data-filter="All">All</button>
+            <button class="pill" data-filter="Wayfarer">Wayfarer</button>
+            <button class="pill" data-filter="Aviator">Aviator</button>
+            <button class="pill" data-filter="Round">Round</button>
+            <button class="pill" data-filter="Rectangle">Rectangle</button>
+            <button class="pill" data-filter="Cat-Eye">Cat-Eye</button>
+            <button class="pill" data-filter="Clubmaster">Clubmaster</button>
+          </div>
+        </div>
+        <div id="catalogGrid" class="frames-grid"></div>
+      </section>
+
+      <!-- 4. ANALYTICS -->
+      <section id="view-analytics" class="view">
+        <div class="view-header"><h2>Fit & Recommendation Analytics</h2></div>
+        <div class="kpi-grid">
+          <div class="kpi-card"><span class="kpi-label">Most Common Shape</span><strong class="kpi-value">Oval (34%)</strong></div>
+          <div class="kpi-card"><span class="kpi-label">Top Frame Style</span><strong class="kpi-value">Wayfarer</strong></div>
+          <div class="kpi-card"><span class="kpi-label">Avg. Confidence</span><strong class="kpi-value">84.2%</strong></div>
+        </div>
+        <div class="glass-card chart-card">
+          <h3>Face Shape Distribution</h3>
+          <div class="bar-chart">
+            <div class="bar-row"><span>Oval</span><div class="bar-track"><div class="bar-fill" style="width:34%"></div></div><span>34%</span></div>
+            <div class="bar-row"><span>Round</span><div class="bar-track"><div class="bar-fill" style="width:27%"></div></div><span>27%</span></div>
+            <div class="bar-row"><span>Square</span><div class="bar-track"><div class="bar-fill" style="width:22%"></div></div><span>22%</span></div>
+            <div class="bar-row"><span>Heart</span><div class="bar-track"><div class="bar-fill" style="width:17%"></div></div><span>17%</span></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. PROFILE & SETTINGS -->
+      <section id="view-profile" class="view">
+        <div class="view-header"><h2>Profile & Preferences</h2></div>
+        <form id="settingsForm" class="glass-card form-card">
+          <div class="form-group">
+            <label for="userName">Display Name</label>
+            <input type="text" id="userName" value="Guest User" required />
+          </div>
+          <div class="form-group">
+            <label for="userEmail">Email Address</label>
+            <input type="email" id="userEmail" value="guest@lenskart.ai" required />
+          </div>
+          <div class="form-group">
+            <label for="defaultSize">Preferred Frame Fit</label>
+            <select id="defaultSize">
+              <option value="Narrow">Narrow</option>
+              <option value="Medium" selected>Medium</option>
+              <option value="Wide">Wide</option>
+            </select>
+          </div>
+          <button type="submit" class="btn-primary">Save Preferences</button>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <!-- Auth Modal -->
+  <div id="authModal" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <button id="authCloseBtn" class="modal-close" aria-label="Close">✕</button>
+      <div class="auth-tabs">
+        <button class="auth-tab active" data-auth="login">Login</button>
+        <button class="auth-tab" data-auth="signup">Sign Up</button>
+        <button class="auth-tab" data-auth="forgot">Reset</button>
+      </div>
+      <form id="authForm" class="form-card">
+        <h3 id="authTitle">Welcome Back</h3>
+        <div class="form-group">
+          <label for="authEmail">Email</label>
+          <input type="email" id="authEmail" placeholder="you@example.com" required />
+        </div>
+        <div class="form-group" id="authPasswordGroup">
+          <label for="authPassword">Password</label>
+          <input type="password" id="authPassword" placeholder="••••••••" required minlength="6" />
+        </div>
+        <button type="submit" class="btn-primary" id="authSubmitBtn">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Quick View Modal -->
+  <div id="quickViewModal" class="modal-backdrop" hidden>
+    <div class="modal-card quick-view-card">
+      <button id="qvCloseBtn" class="modal-close" aria-label="Close">✕</button>
+      <img id="qvImg" src="" alt="Frame preview" />
+      <h3 id="qvTitle"></h3>
+      <p id="qvMeta"></p>
+      <div class="qv-price" id="qvPrice"></div>
+      <button id="qvTryBtn" class="btn-primary">Try On Now →</button>
+    </div>
+  </div>
+
+  <!-- Compare Modal -->
+  <div id="compareModal" class="modal-backdrop" hidden>
+    <div class="modal-card" style="width:min(94vw, 720px);">
+      <button id="compareCloseBtn" class="modal-close" aria-label="Close">✕</button>
+      <h3>Side-by-Side Frame Comparison</h3>
+      <div id="compareGrid" class="frames-grid" style="margin-top:1rem;"></div>
+    </div>
+  </div>
+
+  <!-- Cart Modal -->
+  <div id="cartModal" class="modal-backdrop" hidden>
+    <div class="modal-card">
+      <button id="cartCloseBtn" class="modal-close" aria-label="Close">✕</button>
+      <h3>Your Shopping Bag</h3>
+      <div id="cartItems" style="margin:1rem 0; display:flex; flex-direction:column; gap:0.65rem;"></div>
+      <div id="cartTotal" style="font-weight:700; margin-bottom:1rem;"></div>
+      <button id="checkoutBtn" class="btn-primary" style="width:100%;">Proceed to Checkout →</button>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/face_mesh/face_mesh.js" crossorigin="anonymous"></script>
+  <script src="/static/app.js?v=20"></script>
+</body>
+</html>

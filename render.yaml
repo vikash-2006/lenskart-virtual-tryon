@@ -1,0 +1,6 @@
+services:
+  - type: web
+    name: lenskart-ai-tryon
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/health

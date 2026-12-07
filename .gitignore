@@ -1,0 +1,18 @@
+# Python & Virtual Environment
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Datasets, Temporary Training Runs & Unused Experiments
+data/
+runs/
+yolov8n.pt
+*.onnx
+models/face_shape_hybrid.pkl
+
+# OS & Logs
+.DS_Store
+*.log
+logs/
+.env
