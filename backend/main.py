@@ -11,6 +11,7 @@ import joblib
 import pandas as pd
 import torch
 import torch.nn as nn
+torch.set_num_threads(1)
 from PIL import Image
 from torchvision import models, transforms
 

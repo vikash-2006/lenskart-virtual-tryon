@@ -134,7 +134,9 @@ def train_pipeline():
         np.arange(len(df)), test_size=0.2, random_state=42, stratify=y_all
     )
 
-    rf_model = RandomForestClassifier(n_estimators=300, max_depth=14, random_state=42, n_jobs=-1)
+    rf_model = RandomForestClassifier(
+        n_estimators=100, max_depth=10, min_samples_leaf=3, random_state=42, n_jobs=-1
+    )
     rf_model.fit(X_geo[train_idx], y_all[train_idx])
     rf_val_probs = rf_model.predict_proba(X_geo[val_idx])
     rf_f1 = f1_score(y_all[val_idx], np.argmax(rf_val_probs, axis=1), average="weighted")
@@ -233,7 +235,7 @@ def train_pipeline():
         y_all[val_idx], best_preds, f"Hybrid CNN + Geometric Confusion Matrix (F1={best_blend_f1:.2f})"
     )
 
-    joblib.dump({"rf": rf_model, "alpha": best_alpha, "classes": CLASSES}, FUSION_MODEL_PATH)
+    joblib.dump({"rf": rf_model, "alpha": best_alpha, "classes": CLASSES}, FUSION_MODEL_PATH, compress=3)
     print(f"Saved fusion bundle to {FUSION_MODEL_PATH} and plots to {REPORTS_DIR}/")
 
 
